@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Hilbert Curve — Fully Worked Example (m=3, (x,y)=(2,5))</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- MathJax for LaTeX -->
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+  <style>
+    /* Minimal, table-only hints; should play nicely with your styles.css */
+    table.real-table { border-collapse: collapse; width: 100%; table-layout: auto; }
+    .real-table thead th { border-bottom: 2px solid var(--border, #ccc); padding: .5rem .6rem; text-align: center; }
+    .real-table td { border-bottom: 1px solid var(--border, #e5e7eb); padding: .45rem .6rem; vertical-align: top; }
+    .num { text-align: right; white-space: nowrap; }
+    .nowrap { white-space: nowrap; }
+    .center { text-align: center; }
+    .bookmark { display:inline-block; margin: 1.25rem 0 0; padding:.6rem 1rem; border-radius:10px; text-decoration:none; background: var(--primary, #111827); color:#fff; }
+    .bookmark:hover { filter: brightness(1.08); }
+  </style>
+</head>
+<body>
+  <main class="book-page">
+    <header class="book-header">
+      <p class="lead">Space-Filling Curves Tutorial · Session 4 excerpt</p>
+      <h1>Hilbert Worked Example: m=3, n=8, point (x,y)=(2,5)</h1>
+      <p class="muted">A no-steps-skipped trace that mirrors <code>hilbert_xy2d(3,2,5)</code>.</p>
+    </header>
+
+    <section class="card">
+      <h2>Input prompt (as given)</h2>
+      <blockquote>
+        <strong>Worked example (m=3, n=8).</strong> Take (x,y) = (2,5). For each s ∈ {4, 2, 1}, compute
+        \( r_x = 1\{x \& s\}, \quad r_y = 1\{y \& s\}, \quad d{+}= s^{2}\big((3r_x) \oplus r_y\big) \),
+        applying <code>_rot</code>. Walking the bits yields a specific d ∈ [0,63], exactly what
+        <code>hilbert_xy2d(3,2,5)</code> returns.
+      </blockquote>
+    </section>
+
+    <section class="card">
+      <h2>Setup & definitions</h2>
+      <p>
+        With order \( m=3 \) we have a grid size \( n=2^{m}=8 \) and the Hilbert index
+        \( d \in \{0,\dots,63\} \).
+        The algorithm iterates scales \( s \in \{4,2,1\} \).
+      </p>
+      <div class="formula">
+        \( r_x = \mathbf{1}\{x \& s \neq 0\}, \qquad r_y = \mathbf{1}\{y \& s \neq 0\} \)
+        <br/>
+        \( q = (3r_x) \oplus r_y \), \qquad \( d \leftarrow d + s^{2}\,q \)
+      </div>
+      <p>
+        After accumulating \( d \) at scale \( s \), apply the quadrant rotation/flip
+        \( (x,y) \leftarrow \mathrm{RotFlip}_{s}(x,y,r_x,r_y) \) implemented by <code>_rot</code>.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>Binary representation</h2>
+      <p>
+        Use 3-bit forms (since \(m=3\)):
+        <span class="nowrap">\( x = 2 = (010)_2 \)</span>,
+        <span class="nowrap">\( y = 5 = (101)_2 \)</span>.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>Step-by-step computation (real HTML table)</h2>
+
+      <table class="real-table">
+        <thead>
+          <tr>
+            <th class="center">scale <span class="nowrap">\(s\)</span></th>
+            <th class="center"><code>x &amp; s</code></th>
+            <th class="center"><code>y &amp; s</code></th>
+            <th class="center"><span class="nowrap">\(r_x\)</span></th>
+            <th class="center"><span class="nowrap">\(r_y\)</span></th>
+            <th class="center"><span class="nowrap">\(3r_x\)</span></th>
+            <th class="center">\(q=(3r_x)\oplus r_y\)</th>
+            <th class="center"><span class="nowrap">\(s^{2}\)</span></th>
+            <th class="center">Increment \(s^{2}\!\cdot q\)</th>
+            <th class="center"><span class="nowrap">\(d\): before → after</span></th>
+            <th class="center"><code>_rot</code> action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="num"><strong>4</strong></td>
+            <td class="center">\(2 \& 4 = 0\)</td>
+            <td class="center">\(5 \& 4 = 4\)</td>
+            <td class="num">0</td>
+            <td class="num">1</td>
+            <td class="num">0</td>
+            <td class="center">\(0 \oplus 1 = \mathbf{1}\)</td>
+            <td class="num">16</td>
+            <td class="num">\(16 \cdot 1 = \mathbf{16}\)</td>
+            <td class="center">\(0 \rightarrow \mathbf{16}\)</td>
+            <td>\(r_y=1\) → <em>no change</em></td>
+          </tr>
+          <tr>
+            <td class="num"><strong>2</strong></td>
+            <td class="center">\(2 \& 2 = 2\)</td>
+            <td class="center">\(5 \& 2 = 0\)</td>
+            <td class="num">1</td>
+            <td class="num">0</td>
+            <td class="num">3</td>
+            <td class="center">\(3 \oplus 0 = \mathbf{3}\)</td>
+            <td class="num">4</td>
+            <td class="num">\(4 \cdot 3 = \mathbf{12}\)</td>
+            <td class="center">\(16 \rightarrow \mathbf{28}\)</td>
+            <td>\(r_y=0, r_x=1\) → <em>flip + swap</em></td>
+          </tr>
+          <tr>
+            <td class="num"><strong>1</strong></td>
+            <td class="center">\(2 \& 1 = 0\)</td>
+            <td class="center">\(5 \& 1 = 1\)</td>
+            <td class="num">0</td>
+            <td class="num">1</td>
+            <td class="num">0</td>
+            <td class="center">\(0 \oplus 1 = \mathbf{1}\)</td>
+            <td class="num">1</td>
+            <td class="num">\(1 \cdot 1 = \mathbf{1}\)</td>
+            <td class="center">\(28 \rightarrow \mathbf{29}\)</td>
+            <td>\(r_y=1\) → <em>no change</em></td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="11" class="center">
+              Final index:
+              \( d \;=\; 16 \;+\; 12 \;+\; 1 \;=\; \boxed{29} \).
+              Unit key: \( k = 29/63 \approx 0.460317 \).
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <details style="margin-top:1rem;">
+        <summary>What exactly happens in the “flip + swap” at \(s=2\)?</summary>
+        <p>
+          Consider the local 2×2 bits at scale \(s=2\):
+          \(x_{\text{low}} = x \bmod 2 = 0\), \(y_{\text{low}} = y \bmod 2 = 1\).
+          Because \(r_y=0\) and \(r_x=1\), we flip
+          \((x_{\text{low}}, y_{\text{low}}) \mapsto (1-0,\,1-1)=(1,0)\),
+          then swap to \((0,1)\). This preserves the Hilbert curve’s continuity.
+        </p>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>Cross-check</h2>
+      <p>
+        <code>hilbert_xy2d(3, 2, 5) == 29</code> ✓
+      </p>
+    </section>
+
+    <footer class="site-footer">
+      <a class="bookmark" href="index.html" title="Go back">Go back ▶ Mainbook</a>
+      <p>© Space-Filling Curves Study Notes — Session 2 Example</p>
+    </footer>
+  </main>
+</body>
+</html>

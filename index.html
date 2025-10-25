@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Space-Filling Curves · Sessions 1–4 (with charts & code)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- MathJax for LaTeX -->
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+  <style>
+    /* Helpers that should play nicely with styles.css */
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px,1fr)); gap: 1rem; align-items: start; }
+    figure { margin: 0; text-align: center; }
+    /* Normalize all figures: half of the container width and same max size */
+    figure img.normalized { width: 50%; max-width: 420px; height: auto; aspect-ratio: auto; display: inline-block; }
+    figure figcaption { font-size: .9rem; opacity: .85; margin-top: .35rem; }
+    table.metrics { border-collapse: collapse; width: 100%; margin-top: .5rem; }
+    .metrics th, .metrics td { border-bottom: 1px solid var(--border, #e5e7eb); padding: .45rem .6rem; text-align: left; }
+    .codefold details { border: 1px solid var(--border, #e5e7eb); border-radius: 10px; padding: .6rem .8rem; background: var(--card, #fff); }
+    .codefold summary { cursor: pointer; font-weight: 600; }
+    pre { overflow: auto; margin: .5rem 0 0; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: .9rem; }
+    .bookmark { display:inline-block; margin: 1.25rem 0 0; padding:.6rem 1rem; border-radius:10px; text-decoration:none; background: var(--primary, #111827); color:#fff; }
+    .bookmark:hover { filter: brightness(1.08); }
+  </style>
+</head>
+<body>
+  <div class="page-wrap">
+  <div class="content-grid">
+    <div class="content-grid layout--with-refs"> <!-- opt-in -->
+      <aside class="refs" aria-label="Historical References">
+        <h2>Historical articles</h2>
+        <ul class="ref-list" id="refList">
+          <li><a href="https://MATHCS-list.netlify.app" target="_blank" rel="noopener">Math & CS/ML</a></li>
+          <li><a href="https://EngProj-list.netlify.app" target="_blank" rel="noopener">Fun Engineering Projects</a></li>
+          <li><a href="https://Lifewisdom-list.netlify.app" target="_blank" rel="noopener">Life Wisdoms</a></li>
+        </ul>
+      </aside>
+  <main class="book-page">
+    <header class="book-header">
+      <p class="lead">Tutorial · From basics to practice</p>
+      <h1 class="center-text">Space-Filling Curves (SFCs) for Ordering Multi-Dimensional Keys</h1>
+      <p class="muted">Sessions 1–4 · Concepts, formulas, numeric examples, and code with charts.</p>
+      <p class="center-text">By ZHU`s Group @JHU @ Groton School</p>
+    </header>
+
+    <!-- Background from the 1st reply (Session 1 preface) -->
+
+    <!-- Session 1 -->
+    <section class="card" id="session-1">
+      <h2>Session 1 — Why space-filling curves?</h2>
+
+      <p><strong>Problem.</strong> Many systems (B-trees, LSM trees, sorted sets, sharded keyspaces) want a <em>single scalar key</em>. But your data live in \( \mathbb{R}^d \) (e.g., latitude/longitude, color \( (r,g,b) \), or \( (x,y,t) \)). We need a <em>monotone-ish</em> mapping \( \phi:\mathbb{R}^d \to \mathbb{R} \) so “nearby in space” is <em>often</em> “nearby in keyspace.”</p>
+
+      <p><strong>Idea.</strong> An SFC (Hilbert, Morton/Z-order, Peano, etc.) traverses every cell of a discrete grid exactly once. Index each point by the step number along the curve. Sort by this index. Result: a 1-D order that <em>preserves locality</em> much better than random hashing.</p>
+
+      <h3>Why this matters</h3>
+      <ul>
+        <li><strong>Databases / KV stores:</strong> SFC key ⇒ clustered writes, fewer range fragments for window queries.</li>
+        <li><strong>Geospatial:</strong> bin points into a single ordered index for fast bounding-box search.</li>
+        <li><strong>Graphics / caches:</strong> better spatial locality improves cache performance.</li>
+        <li><strong>Routing / tiling:</strong> cheaply produce near-linear routes or chunk spatial workloads.</li>
+      </ul>
+
+      <h3>Random hashing vs. SFC (charts)</h3>
+      <div class="grid-2">
+        <figure>
+          <img class="normalized" src="assets/hilbert_8x8.png" alt="Hilbert traversal on 8x8 grid" />
+          <figcaption>Fig. S1-A. Hilbert traversal on 8×8: short, structured steps.</figcaption>
+        </figure>
+        <figure>
+          <img class="normalized" src="assets/random_8x8.png" alt="Random-hash ordering on 8x8 grid" />
+          <figcaption>Fig. S1-B. Random-hash order on 8×8: long, crisscrossing hops.</figcaption>
+        </figure>
+      </div>
+
+      <p><strong>Measured locality (8×8 grid).</strong> Mean Euclidean step between consecutive keys:</p>
+      <table class="metrics">
+        <thead><tr><th>Ordering</th><th>Mean step length</th></tr></thead>
+        <tbody>
+          <tr><td>Hilbert</td><td>\(\bar{\Delta}_{\text{Hilbert}} = 1.000\)</td></tr>
+          <tr><td>Random hash</td><td>\(\bar{\Delta}_{\text{Random}} = 4.841\)</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- Session 2 -->
+    <section class="card" id="session-2">
+      <h2>Session 2 — Morton (Z-order) vs. Hilbert</h2>
+
+      <h3>2.1 Morton (Z-order): bit interleaving</h3>
+      <p>For \(m\) bits per axis,
+        \[
+          x=\sum_{b=0}^{m-1}x_b 2^b,\quad y=\sum_{b=0}^{m-1}y_b 2^b,\qquad
+          \mathrm{Morton}(x,y)=\sum_{b=0}^{m-1}\big(x_b 2^{2b} + y_b 2^{2b+1}\big).
+        \]
+        Equivalently: interleave bits as \(\cdots y_2 x_2\, y_1 x_1\, y_0 x_0\).</p>
+      <p><em>Example (m=3)</em>: \(x=5=(101)_2,\; y=3=(011)_2\). Interleave \((y_2 x_2\, y_1 x_1\, y_0 x_0)=(0\,1\, 1\,0\, 1\,1)=0b011011=27\). So \(\mathrm{Morton}(5,3)=27\).</p>
+
+      <h3>2.2 Hilbert: recursive quadrant logic</h3>
+      <p>At scale \(s\in\{2^{m-1},\dots,1\}\), define
+        \[
+          r_x = \mathbf{1}\{x\& s\neq 0\},\quad r_y = \mathbf{1}\{y\& s\neq 0\},\qquad
+          d \leftarrow d + s^2\big((3r_x)\oplus r_y\big),
+        \]
+        then rotate/flip \((x,y)\) depending on \((r_x,r_y)\) to maintain continuity. (This is exactly what <code>_rot</code> implements.)</p>
+      <p>
+        <a class="bookmark" href="Hilbert_cal_example.html" title="Continue to Sessions 5–10">Need a complete go through how to calculate, click here!</a>
+      </p>  
+      <div class="grid-2">
+        <figure>
+          <img class="normalized" src="assets/hilbert_4x4.png" alt="Hilbert traversal on 4x4 grid" />
+          <figcaption>Fig. S2-A. Hilbert on 4×4: avoids long inter-block jumps.</figcaption>
+        </figure>
+        <figure>
+          <img class="normalized" src="assets/morton_4x4.png" alt="Morton Z-order traversal on 4x4 grid" />
+          <figcaption>Fig. S2-B. Morton Z-order on 4×4: fast, but with visible long transitions.</figcaption>
+        </figure>
+      </div>
+
+      <div class="codefold" style="margin-top:1rem;">
+        <details>
+          <summary>Show code: Morton helpers (2D, 16-bit per coord)</summary>
+<pre><code>def _part1by1(v: int) -&gt; int:
+    v &amp;= 0x0000ffff
+    v = (v | (v &lt;&lt; 8))  &amp; 0x00FF00FF
+    v = (v | (v &lt;&lt; 4))  &amp; 0x0F0F0F0F
+    v = (v | (v &lt;&lt; 2))  &amp; 0x33333333
+    v = (v | (v &lt;&lt; 1))  &amp; 0x55555555
+    return v
+
+def morton_xy2d(x: int, y: int) -&gt; int:
+    return (_part1by1(y) &lt;&lt; 1) | _part1by1(x)
+</code></pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- Session 3 -->
+    <section class="card" id="session-3">
+      <h2>Session 3 — From floats to a single key</h2>
+
+      <h3>3.1 Normalize each axis to \([0,1)\)</h3>
+      <p>For value \(v\) in a bounded interval \([a,b]\),
+        \[
+          u \;=\; \frac{v-a}{b-a+\varepsilon}\in[0,1),
+        \]
+        with small \(\varepsilon\) for numerical safety. For small city regions, lat/lon can be treated equirectangular; for larger regions, project first.</p>
+
+      <h3>3.2 Quantize to a \(2^m\) grid, then map</h3>
+      <p>
+        \[
+          x_i=\big\lfloor u_x 2^m \big\rfloor,\quad y_i=\big\lfloor u_y 2^m \big\rfloor,\qquad
+          d=\mathrm{Hilbert}_m(x_i,y_i),\quad k=\frac{d}{2^{2m}-1}.
+        \]
+      </p>
+
+      <div class="grid-2">
+        <figure>
+          <img class="normalized" src="assets/norm_scatter.png" alt="Normalized points scatter" />
+          <figcaption>Fig. S3-A. Six stops after normalization to \([0,1)\).</figcaption>
+        </figure>
+        <figure>
+          <img class="normalized" src="assets/hilbert_keys_bar.png" alt="Hilbert unit keys bar chart" />
+          <figcaption>Fig. S3-B. Hilbert unit keys \(k\in[0,1]\) for the same stops.</figcaption>
+        </figure>
+      </div>
+
+      <div class="codefold" style="margin-top:1rem;">
+        <details>
+          <summary>Show code: normalization + unit Hilbert/Morton keys</summary>
+<pre><code>def norm01(v, vmin, vmax, eps=1e-12):
+    return min(max((v - vmin) / (vmax - vmin + eps), 0.0), 1.0 - eps)
+
+def hilbert_key_2d(xf: float, yf: float, order_pow2: int = 16) -&gt; int:
+    eps = 1e-12
+    n = 1 &lt;&lt; order_pow2
+    x = int(min(max(xf, 0.0), 1.0 - eps) * n)
+    y = int(min(max(yf, 0.0), 1.0 - eps) * n)
+    return hilbert_xy2d(order_pow2, x, y)
+
+def hilbert_key_2d_unit(xf: float, yf: float, order_pow2: int = 16) -&gt; float:
+    d = hilbert_key_2d(xf, yf, order_pow2)
+    return d / ((1 &lt;&lt; (2 * order_pow2)) - 1)
+
+def morton_key_2d_unit(xf: float, yf: float, order_pow2: int = 16) -&gt; float:
+    eps = 1e-12
+    n = 1 &lt;&lt; order_pow2
+    xi = int(min(max(xf, 0.0), 1.0 - eps) * n)
+    yi = int(min(max(yf, 0.0), 1.0 - eps) * n)
+    d  = morton_xy2d(xi, yi)
+    return d / ((1 &lt;&lt; (2 * order_pow2)) - 1)
+</code></pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- Session 4 -->
+    <section class="card" id="session-4">
+      <h2>Session 4 — Code ↔ concept (end-to-end example)</h2>
+
+      <h3>4.1 Connect functions to the formulas</h3>
+      <ul>
+        <li><code>_rot(n,x,y,rx,ry)</code>: implements the quadrant rotate/flip used in Hilbert recursion to keep continuity when \(r_y=0\) (flip if \(r_x=1\), then swap).</li>
+        <li><code>hilbert_xy2d(m,x,y)</code>: bit-descent over scales \(s=2^{m-1}\dots 1\), accumulating
+          \(d \leftarrow d + s^2\big((3r_x)\oplus r_y\big)\) and calling <code>_rot</code> each step.</li>
+        <li><code>hilbert_key_2d(xf,yf,m)</code>: clips, quantizes \([0,1)\to\{0,\dots,2^m-1\}\), then calls <code>hilbert_xy2d</code>.</li>
+        <li>Unit key: \(k=d/(2^{2m}-1)\) for portable, unitless sorting.</li>
+      </ul>
+
+      <h3>4.2 Mini geo example (hospital campus)</h3>
+      <p>Normalize lat/lon to \([0,1)\), compute unit Hilbert keys \(k\), sort by \(k\) to obtain a spatially coherent visiting order (great warm-start for routing/local search).</p>
+
+      <figure>
+        <img class="normalized" src="assets/hilbert_tour.png" alt="Simple tour in Hilbert order over normalized plane" />
+        <figcaption>Fig. S4-A. Simple “Hilbert-order” tour over normalized coordinates.</figcaption>
+      </figure>
+
+      <div class="codefold" style="margin-top:1rem;">
+        <details>
+          <summary>Show code: Hilbert utilities (from prompt)</summary>
+<pre><code>def _rot(n, x, y, rx, ry):
+    if ry == 0:
+        if rx == 1:
+            x = n - 1 - x
+            y = n - 1 - y
+        x, y = y, x
+    return x, y
+
+def hilbert_xy2d(order_pow2: int, x: int, y: int) -&gt; int:
+    n = 1 &lt;&lt; order_pow2
+    d = 0
+    s = n &gt;&gt; 1
+    xx, yy = x, y
+    while s &gt; 0:
+        rx = 1 if (xx &amp; s) else 0
+        ry = 1 if (yy &amp; s) else 0
+        d += s * s * ((3 * rx) ^ ry)
+        xx, yy = _rot(s, xx, yy, rx, ry)
+        s &gt;&gt;= 1
+    return d
+
+def hilbert_key_2d(x_float: float, y_float: float, order_pow2: int = 16) -&gt; int:
+    eps = 1e-12
+    xf = min(max(x_float, 0.0), 1.0 - eps)
+    yf = min(max(y_float, 0.0), 1.0 - eps)
+    n = 1 &lt;&lt; order_pow2
+    xi = int(xf * n)
+    yi = int(yf * n)
+    return hilbert_xy2d(order_pow2, xi, yi)
+</code></pre>
+        </details>
+      </div>
+
+      <div class="codefold" style="margin-top:1rem;">
+        <details>
+          <summary>Show code: End-to-end snippet (normalize → key → sort)</summary>
+<pre><code># Bounding box (example)
+lat_min, lat_max = 43.655, 43.680
+lon_min, lon_max = -79.405, -79.380
+order_pow2 = 16
+
+def hilbert_key_from_latlon_unit(lat, lon):
+    x = norm01(lon, lon_min, lon_max)  # x ← longitude
+    y = norm01(lat, lat_min, lat_max)  # y ← latitude
+    return hilbert_key_2d_unit(x, y, order_pow2)
+
+stops = [
+    ("ER", 43.6661, -79.3925),
+    ("Lab", 43.6610, -79.3950),
+    ("WardA", 43.6703, -79.3880),
+    ("Pharmacy", 43.6640, -79.4002),
+    ("ICU", 43.6765, -79.3831),
+    ("Admin", 43.6588, -79.4020),
+]
+
+# Sort by Hilbert unit key
+stops_sorted = sorted(
+    stops,
+    key=lambda s: hilbert_key_from_latlon_unit(s[1], s[2])
+)
+</code></pre>
+        </details>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <a class="bookmark" href="sessions-5-10.html" title="Continue to Sessions 5–10">Next ▶ Sessions 5–10</a>
+      <p style="margin-top:.6rem;">© Space-Filling Curves Study Blog — Sessions 1–4</p>
+    </footer>
+  </main>
+  </div>
+  </div>
+</body>
+</html>
